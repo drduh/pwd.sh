@@ -142,21 +142,25 @@ generateUsername() { # Generate a random username.
 saveSecret() { # Write encrypted secret and update index.
   local sname="$(tr -dc 'a-z' < ${optRandSrc} | head -c 10)"
   local spath="${secretStore%/}/${sname}"
+  local index=""
 
   if [[ -n "${optCopyBeforeWrite}" ]] ; then
     revealSecret <(printf '%s' "${userpass}") ; fi
 
   promptPassword "Password to access ${secretIndex}: "
 
+  if [[ -s "${secretIndex}" ]] ; then
+    index="$(decrypt "${password}" "${secretIndex}")" ||
+      fail "Failed to decrypt ${secretIndex}" ; fi
+
   printf '%s\n' "${userpass}" |
     encrypt "${password}" "${spath}" - ||
       fail "Failed saving ${spath}"
 
-  { if [[ -s "${secretIndex}" ]]; then
-      decrypt "${password}" "${secretIndex}" || return
-    fi
+  { if [[ -n "${index}" ]] ; then printf '%s\n' "${index}" ; fi
     printf '%s@%s:%s\n' "${username}" "${now}" "${spath}"
-  } | encrypt "${password}" "${secretIndex}.${now}" -
+  } | encrypt "${password}" "${secretIndex}.${now}" - ||
+    fail "Failed saving ${secretIndex}.${now}"
 
   if ! mv "${secretIndex}.${now}" "${secretIndex}"; then
     fail "Failed saving ${secretIndex}.${now}" ; fi
