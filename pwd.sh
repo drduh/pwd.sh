@@ -22,8 +22,10 @@ app="${vers}-${name}"
 
 backupFname="${app}.$(hostname).${today}.tar"
 backupStore="${PWDSH_BACKUP_NAME:-${backupFname}}"
-secretStore="${PWDSH_STORE:-${app}.secret}" # secrets storage directory
-secretIndex="${PWDSH_INDEX:-${app}.index}"  # secrets index file
+secretStore="${PWDSH_STORE:-${app}.secret}" # secrets directory
+secretIndex="${PWDSH_INDEX:-${app}.index}"  # secrets index
+if [[ "${secretStore}" != /* && "${secretIndex}" == */* ]] ; then
+  secretStore="${secretIndex%/*}/${secretStore}" ; fi
 secretPepper="${PWDSH_PEPPER-}"             # optional pepper file
 clipCmd="${PWDSH_CLIP_CMD:-xclip}"          # clipboard, 'pbcopy' on macOS
 clipArg="${PWDSH_CLIP_ARG-}"                # args to pass to clip command
@@ -111,7 +113,7 @@ readSecret() { # Decrypt to read a secret.
     fail "Secret not available"
   fi
 
-  local spath="${secretStore}/${sline#*"${secretStore}"}"
+  local spath="${secretStore%/}/${sline##*/}"
   revealSecret <(decrypt "${password}" "${spath}") ||
     fail "Failed to decrypt ${spath}"
 }
