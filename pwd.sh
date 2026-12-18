@@ -114,8 +114,10 @@ readSecret() { # Decrypt to read a secret.
   fi
 
   local spath="${secretStore%/}/${sline##*/}"
-  revealSecret <(decrypt "${password}" "${spath}") ||
+  local secret=""
+  secret="$(decrypt "${password}" "${spath}")" ||
     fail "Failed to decrypt ${spath}"
+  revealSecret <(printf '%s\n' "${secret}")
 }
 
 generateSecret() { # Generate a random string.
