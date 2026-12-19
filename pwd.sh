@@ -107,8 +107,12 @@ readSecret() { # Decrypt to read a secret.
 
   promptPassword "Password to access ${secretIndex}: "
 
-  local sline=$(decrypt "${password}" "${secretIndex}" |
-    grep -F "${username}" | tail -1)
+  local line="" sline=""
+  while IFS= read -r line ; do
+    if [[ "${line}" =~ ^"${username}"@[0-9]+: ]] ||
+       [[ "${username}" =~ @[0-9]+$ && "${line}" == "${username}:"* ]] ; then
+      sline="${line}" ; fi
+  done < <(decrypt "${password}" "${secretIndex}")
   if [[ -z "${sline}" ]] ; then
     fail "Secret not available"
   fi
