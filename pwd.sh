@@ -201,7 +201,15 @@ backup() { # Archive index, secret store and GPG configuration.
     fail "Failed archiving to ${backupStore}"
 }
 
+clearSecret() { # Clear secret from clipboard or screen.
+  if [[ "${clipOut}" = "screen" ]] ; then
+    clear
+  else printf '\n' ; printf '' | ${clipCmd} ; fi
+}
+
 revealSecret() { # Reveal secret and clear after timeout.
+  trap 'clearSecret ; exit 130' INT TERM HUP
+
   if [[ "${clipOut}" = "screen" ]] ; then
     printf '\n%s\n' "$(cat "${1}")"
   else ${clipCmd} < "${1}" ; fi
@@ -215,9 +223,8 @@ revealSecret() { # Reveal secret and clear after timeout.
   printf '\r\033[KClearing password from %s ...' \
     "${clipOut}"
 
-  if [[ "${clipOut}" = "screen" ]] ; then
-    clear
-  else printf '\n' ; printf '' | ${clipCmd} ; fi
+  clearSecret
+  trap - INT TERM HUP
 }
 
 makeSecret() { # Prompt for username and password.
