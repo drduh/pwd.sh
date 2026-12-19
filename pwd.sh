@@ -280,8 +280,10 @@ initStorage() { # Create secret store and set permissions.
 
 initPepper() { # Generate or load "pepper", if configured.
   pepperSecret=""
-  if [[ -n "${secretPepper}" &&
-      ! -s "${secretPepper}" ]] ; then generatePepper ; fi
+  if [[ -n "${secretPepper}" && ! -s "${secretPepper}" ]] ; then
+    if [[ -s "${secretIndex}" ]] ; then
+      fail "'${secretPepper}' not found, but ${secretIndex} exists" ; fi
+    generatePepper ; fi
   if [[ -s "${secretPepper}" ]] ; then
     pepperSecret="$(cat "${secretPepper}")" ; fi
 }
