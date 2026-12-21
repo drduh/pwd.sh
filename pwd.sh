@@ -13,8 +13,6 @@ read -r now today <<< "$(date +'%s %F')"
 
 gpgExec="$(command -v gpg || command -v gpg2)"
 gpgArgs=("--armor" "--batch")
-gpgPath="${HOME}/.gnupg"
-gpgConf="${gpgPath}/gpg.conf"
 
 vers="v4"
 name="${0##*/}"
@@ -178,7 +176,7 @@ listSecrets() { # Decrypt the index to list secrets.
   decrypt "${password}" "${1}" || fail "${1} not available"
 }
 
-backup() { # Archive index, secret store and GPG configuration.
+backup() { # Archive index, secret store and script.
   if [[ -s "${backupStore}" ]] ; then
     fail "Backup failed: '${backupStore}' exists" ; fi
 
@@ -189,12 +187,8 @@ backup() { # Archive index, secret store and GPG configuration.
     grep -q "." ; then
     fail "Backup failed: no secrets in '${secretStore}'" ; fi
 
-  local gpgConfCopy="${app}.gpg.conf"
-  cp "${gpgConf}" "${gpgConfCopy}"
-
   local -a backupContent=(
-    "${secretStore}" "${secretIndex}"
-    "${gpgConfCopy}" "${BASH_SOURCE[0]}")
+    "${secretStore}" "${secretIndex}" "${BASH_SOURCE[0]}")
   tar cvf "${backupStore}" -- "${backupContent[@]}" ||
     fail "Failed archiving to ${backupStore}"
 }
@@ -273,9 +267,8 @@ printMenu() { # Print interactive menu.
   printf '  [%s] %-12s[%s] %s\n\n' "V" "Version" "H" "Help"
 }
 
-initGnuPG() { # Fail if GnuPG materials are not available.
+initGnuPG() { # Fail if GnuPG is not available.
   [[ -n "${gpgExec}" ]] || fail "GnuPG binary not available"
-  [[ -s "${gpgConf}" ]] || fail "GnuPG config not available"
 }
 
 initStorage() { # Create secret store and set permissions.
