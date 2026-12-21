@@ -34,7 +34,7 @@ optPublicComment="${PWDSH_COMMENT-}"        # public/plaintext file comment
 optSecretEchoChars="${PWDSH_ECHO-*}"        # echo "*" when typing passwords
 optSecretLength="${PWDSH_LEN:-20}"          # default secret length
 optDictionaryWords="${PWDSH_DICT:-/usr/share/dict/words}"
-optSecretChars="${PWDSH_CHAR:-'A-Za-z0-9!@#$%^&*()_+'}"
+optSecretChars="${PWDSH_CHAR:-A-Za-z0-9!@#$%^&*()_+}"
 optRandSrc="${PWDSH_RANDSRC:-/dev/urandom}"
 
 timestamp() { # Format current date and time.
@@ -123,9 +123,9 @@ readSecret() { # Decrypt to read a secret.
 }
 
 generateSecret() { # Generate a random string.
-  if [[ -z "${3+x}" ]] ; then read -r -p \
+  if [[ -z "${1+x}" ]] ; then read -r -p \
     "Secret length (Enter for ${optSecretLength}): " length
-  else length="${3}" ; fi
+  else length="${1}" ; fi
 
   if [[ "${length}" =~ ^[0-9]+$ ]] ; then
     optSecretLength="${length}" ; fi
@@ -238,7 +238,7 @@ makeSecret() { # Prompt for username and password.
     userpass="${password}" ; fi
 
   if [[ -z "${password}" ]] ; then
-    userpass=$(generateSecret "$@") ; fi
+    userpass=$(generateSecret "${@:3:1}") ; fi
 }
 
 verifyIndex() { # Verify the index file exists and is non-empty.
@@ -326,7 +326,7 @@ esac
 case "${activity}" in
   [Hh]) final "$(printHelp)" ;;
   [Uu]) final "Username: $(generateUsername)" ;;
-  [Ss]) final "Secret: $(generateSecret "$@")" ;;
+  [Ss]) final "Secret: $(generateSecret "${@:2:1}")" ;;
   [Vv]) final "${app} - bash ${BASH_VERSION}" ;;
 esac
 
