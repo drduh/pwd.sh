@@ -13,8 +13,6 @@ read -r now today <<< "$(date +'%s %F')"
 
 gpgExec="$(command -v gpg || command -v gpg2)"
 gpgArgs=("--armor" "--batch")
-gpgPath="${HOME}/.gnupg"
-gpgConf="${gpgPath}/gpg.conf"
 
 vers="v4"
 name="${0##*/}"
@@ -22,8 +20,8 @@ app="${vers}-${name}"
 
 backupFname="${app}.$(hostname).${today}.tar"
 backupStore="${PWDSH_BACKUP_NAME:-${backupFname}}"
-secretStore="${PWDSH_STORE:-${app}.secret}" # secrets storage directory
-secretIndex="${PWDSH_INDEX:-${app}.index}"  # secrets index file
+secretStore="${PWDSH_STORE:-${app}.secret}" # secrets directory
+secretIndex="${PWDSH_INDEX:-${app}.index}"  # secrets index
 secretPepper="${PWDSH_PEPPER-}"             # optional pepper file
 clipCmd="${PWDSH_CLIP_CMD:-xclip}"          # clipboard, 'pbcopy' on macOS
 clipArg="${PWDSH_CLIP_ARG-}"                # args to pass to clip command
@@ -34,7 +32,7 @@ optPublicComment="${PWDSH_COMMENT-}"        # public/plaintext file comment
 optSecretEchoChars="${PWDSH_ECHO-*}"        # echo "*" when typing passwords
 optSecretLength="${PWDSH_LEN:-20}"          # default secret length
 optDictionaryWords="${PWDSH_DICT:-/usr/share/dict/words}"
-optSecretChars="${PWDSH_CHAR:-'A-Za-z0-9!@#$%^&*()_+'}"
+optSecretChars="${PWDSH_CHAR:-A-Za-z0-9!@#$%^&*()_+}"
 optRandSrc="${PWDSH_RANDSRC:-/dev/urandom}"
 
 timestamp() { # Format current date and time.
@@ -105,21 +103,27 @@ readSecret() { # Decrypt to read a secret.
 
   promptPassword "Password to access ${secretIndex}: "
 
-  local sline=$(decrypt "${password}" "${secretIndex}" |
-    grep -F "${username}" | tail -1)
+  local line="" sline=""
+  while IFS= read -r line ; do
+    if [[ "${line}" =~ "${username}".*@[0-9]+: ]] ||
+       [[ "${username}" =~ @[0-9]+$ && "${line}" == "${username}:"* ]] ; then
+      sline="${line}" ; fi
+  done < <(decrypt "${password}" "${secretIndex}")
   if [[ -z "${sline}" ]] ; then
     fail "Secret not available"
   fi
 
-  local spath="${secretStore}/${sline#*"${secretStore}"}"
-  revealSecret <(decrypt "${password}" "${spath}") ||
+  local spath="${secretStore%/}/${sline##*[:/]}"
+  local secret=""
+  secret="$(decrypt "${password}" "${spath}")" ||
     fail "Failed to decrypt ${spath}"
+  revealSecret <(printf '%s\n' "${secret}")
 }
 
 generateSecret() { # Generate a random string.
-  if [[ -z "${3+x}" ]] ; then read -r -p \
+  if [[ -z "${1+x}" ]] ; then read -r -p \
     "Secret length (Enter for ${optSecretLength}): " length
-  else length="${3}" ; fi
+  else length="${1}" ; fi
 
   if [[ "${length}" =~ ^[0-9]+$ ]] ; then
     optSecretLength="${length}" ; fi
@@ -142,21 +146,25 @@ generateUsername() { # Generate a random username.
 saveSecret() { # Write encrypted secret and update index.
   local sname="$(tr -dc 'a-z' < ${optRandSrc} | head -c 10)"
   local spath="${secretStore%/}/${sname}"
+  local index=""
 
   if [[ -n "${optCopyBeforeWrite}" ]] ; then
     revealSecret <(printf '%s' "${userpass}") ; fi
 
   promptPassword "Password to access ${secretIndex}: "
 
+  if [[ -s "${secretIndex}" ]] ; then
+    index="$(decrypt "${password}" "${secretIndex}")" ||
+      fail "Failed to decrypt ${secretIndex}" ; fi
+
   printf '%s\n' "${userpass}" |
     encrypt "${password}" "${spath}" - ||
       fail "Failed saving ${spath}"
 
-  { if [[ -s "${secretIndex}" ]]; then
-      decrypt "${password}" "${secretIndex}" || return
-    fi
-    printf '%s@%s:%s\n' "${username}" "${now}" "${spath}"
-  } | encrypt "${password}" "${secretIndex}.${now}" -
+  { if [[ -n "${index}" ]] ; then printf '%s\n' "${index}" ; fi
+    printf '%s@%s:%s\n' "${username}" "${now}" "${sname}"
+  } | encrypt "${password}" "${secretIndex}.${now}" - ||
+    fail "Failed saving ${secretIndex}.${now}"
 
   if ! mv "${secretIndex}.${now}" "${secretIndex}"; then
     fail "Failed saving ${secretIndex}.${now}" ; fi
@@ -168,7 +176,7 @@ listSecrets() { # Decrypt the index to list secrets.
   decrypt "${password}" "${1}" || fail "${1} not available"
 }
 
-backup() { # Archive index, secret store and GPG configuration.
+backup() { # Archive index, secret store and script.
   if [[ -s "${backupStore}" ]] ; then
     fail "Backup failed: '${backupStore}' exists" ; fi
 
@@ -179,17 +187,21 @@ backup() { # Archive index, secret store and GPG configuration.
     grep -q "." ; then
     fail "Backup failed: no secrets in '${secretStore}'" ; fi
 
-  local gpgConfCopy="${app}.gpg.conf"
-  cp "${gpgConf}" "${gpgConfCopy}"
-
   local -a backupContent=(
-    "${secretStore}" "${secretIndex}"
-    "${gpgConfCopy}" "${BASH_SOURCE[0]}")
+    "${secretStore}" "${secretIndex}" "${BASH_SOURCE[0]}")
   tar cvf "${backupStore}" -- "${backupContent[@]}" ||
     fail "Failed archiving to ${backupStore}"
 }
 
+clearSecret() { # Clear secret from clipboard or screen.
+  if [[ "${clipOut}" = "screen" ]] ; then
+    clear
+  else printf '\n' ; printf '' | ${clipCmd} ; fi
+}
+
 revealSecret() { # Reveal secret and clear after timeout.
+  trap 'clearSecret ; exit 130' INT TERM HUP
+
   if [[ "${clipOut}" = "screen" ]] ; then
     printf '\n%s\n' "$(cat "${1}")"
   else ${clipCmd} < "${1}" ; fi
@@ -203,9 +215,8 @@ revealSecret() { # Reveal secret and clear after timeout.
   printf '\r\033[KClearing password from %s ...' \
     "${clipOut}"
 
-  if [[ "${clipOut}" = "screen" ]] ; then
-    clear
-  else printf '\n' ; printf '' | ${clipCmd} ; fi
+  clearSecret
+  trap - INT TERM HUP
 }
 
 makeSecret() { # Prompt for username and password.
@@ -221,7 +232,7 @@ makeSecret() { # Prompt for username and password.
     userpass="${password}" ; fi
 
   if [[ -z "${password}" ]] ; then
-    userpass=$(generateSecret "$@") ; fi
+    userpass=$(generateSecret "${@:3:1}") ; fi
 }
 
 verifyIndex() { # Verify the index file exists and is non-empty.
@@ -256,9 +267,8 @@ printMenu() { # Print interactive menu.
   printf '  [%s] %-12s[%s] %s\n\n' "V" "Version" "H" "Help"
 }
 
-initGnuPG() { # Fail if GnuPG materials are not available.
+initGnuPG() { # Fail if GnuPG is not available.
   [[ -n "${gpgExec}" ]] || fail "GnuPG binary not available"
-  [[ -s "${gpgConf}" ]] || fail "GnuPG config not available"
 }
 
 initStorage() { # Create secret store and set permissions.
@@ -268,8 +278,10 @@ initStorage() { # Create secret store and set permissions.
 
 initPepper() { # Generate or load "pepper", if configured.
   pepperSecret=""
-  if [[ -n "${secretPepper}" &&
-      ! -s "${secretPepper}" ]] ; then generatePepper ; fi
+  if [[ -n "${secretPepper}" && ! -s "${secretPepper}" ]] ; then
+    if [[ -s "${secretIndex}" ]] ; then
+      fail "'${secretPepper}' not found, but ${secretIndex} exists" ; fi
+    generatePepper ; fi
   if [[ -s "${secretPepper}" ]] ; then
     pepperSecret="$(cat "${secretPepper}")" ; fi
 }
@@ -307,7 +319,7 @@ esac
 case "${activity}" in
   [Hh]) final "$(printHelp)" ;;
   [Uu]) final "Username: $(generateUsername)" ;;
-  [Ss]) final "Secret: $(generateSecret "$@")" ;;
+  [Ss]) final "Secret: $(generateSecret "${@:2:1}")" ;;
   [Vv]) final "${app} - bash ${BASH_VERSION}" ;;
 esac
 
